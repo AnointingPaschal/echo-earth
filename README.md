@@ -4,8 +4,21 @@
 
 You do not visit Echo Earth. You **live** in it. Wake up in your home, check the real weather outside your real city, go to work, earn, eat, pay rent, meet neighbours — and log off while the world keeps living without you.
 
-> **Live:** https://echo-earth.pages.dev
+> **Live:** https://echo-earth-khj.pages.dev
 > **Status:** Phase 0 prototype — one district, single-player with simulated neighbours. Real multiplayer arrives in Phase 1.
+
+## Visual upgrade — v0.2
+
+The first build used plain box characters and flat box buildings. v0.2 rebuilds the visuals to match the design doc's concept art:
+
+- **People:** properly proportioned low-poly avatars — round heads with faces and hairstyles (short, bun, dreads, afro, cap), tapered torsos, arms and legs that swing when walking, idle breathing, and umbrellas that open when it really rains in Lagos.
+- **Streets:** two-storey buildings with set-back upper floors, framed windows that glow warm at night, striped awnings, balconies, doors and steps, pavements, zebra crossings, dashed roads, benches, planters, fuller trees and palms by the beach.
+- **Vehicles:** a shaped danfo (yellow bus with blue stripe) and parked cars with cabins, wheels and headlights.
+- **Light & mood:** golden-hour sun, soft shadows, drifting clouds, stars at night, street lamps that actually light the street, warm window glow, rain puddles and a wet-ground look.
+- **Academy interior:** walk into the Academy in 3D — a warm studio with a mixing desk, speakers, laptops, plants, a whiteboard and a teacher with students.
+- **Phone UI:** the "Your Life" panel now collapses so it never covers the world, and toasts sit above the action bar instead of over the view.
+
+Gameplay, jobs, economy and Academy lessons are unchanged from v0.1.
 
 ## Prototype city
 
