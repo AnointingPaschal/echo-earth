@@ -1,0 +1,10 @@
+{
+  "name": "echo-earth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Echo Earth — a persistent virtual Earth where real people live their lives in 3D (Phase 0 prototype)",
+  "scripts": { "build": "vite build", "dev": "vite", "preview": "vite preview" },
+  "dependencies": { "three": "^0.170.0" },
+  "devDependencies": { "@types/three": "^0.170.0", "typescript": "^5.6.3", "vite": "^6.0.3" }
+}
