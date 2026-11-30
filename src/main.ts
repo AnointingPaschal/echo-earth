@@ -143,7 +143,7 @@ scene.fog = new THREE.Fog(0x87ceeb, 90, 220)
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 500)
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setSize(innerWidth, innerHeight)
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
 renderer.shadowMap.enabled = true
 $('scene').appendChild(renderer.domElement)
 const hemi = new THREE.HemisphereLight(0xffffff, 0x3a5f3a, 0.9); scene.add(hemi)
@@ -345,7 +345,7 @@ const clock = new THREE.Clock()
 let walkPhase = 0
 function animate() {
   requestAnimationFrame(animate)
-  const dt = Math.min(clock.getDelta(), 0.05)
+  const dt = Math.min(clock.getDelta(), 0.1)
   const t = clock.elapsedTime
   // movement
   let mx = 0, mz = 0
