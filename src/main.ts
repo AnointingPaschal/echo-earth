@@ -137,23 +137,70 @@ setInterval(() => { // needs decay (gentle, real-time paced)
 }, 1000)
 
 // ============================== 3D WORLD ==============================
+// Art direction (design doc v1.1): warm low-poly, golden-hour light, real
+// streets with awnings + lit windows, expressive low-poly people.
+// All geometry is procedural and shared (cached) — no downloaded textures,
+// so it still runs on a phone browser.
+
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x87ceeb)
-scene.fog = new THREE.Fog(0x87ceeb, 90, 220)
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 500)
+scene.fog = new THREE.Fog(0x87ceeb, 90, 260)
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 600)
 const renderer = new THREE.WebGLRenderer({ antialias: true })
 renderer.setSize(innerWidth, innerHeight)
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
 renderer.shadowMap.enabled = true
+renderer.shadowMap.type = THREE.PCFSoftShadowMap
+renderer.toneMapping = THREE.ACESFilmicToneMapping
+renderer.toneMappingExposure = 1.08
 $('scene').appendChild(renderer.domElement)
-const hemi = new THREE.HemisphereLight(0xffffff, 0x3a5f3a, 0.9); scene.add(hemi)
-const sun = new THREE.DirectionalLight(0xfff2cc, 1.6); sun.position.set(40, 60, 20); sun.castShadow = true; scene.add(sun)
+const hemi = new THREE.HemisphereLight(0xfff4e0, 0x4a6b4a, 0.95); scene.add(hemi)
+const sun = new THREE.DirectionalLight(0xffe9b8, 1.7)
+sun.position.set(40, 60, 20); sun.castShadow = true
+sun.shadow.mapSize.set(1024, 1024)
+sun.shadow.camera.left = -70; sun.shadow.camera.right = 70
+sun.shadow.camera.top = 70; sun.shadow.camera.bottom = -70
+sun.shadow.camera.far = 220; sun.shadow.bias = -0.0004
+scene.add(sun)
 const moon = new THREE.DirectionalLight(0x8fa8ff, 0.25); moon.position.set(-30, 50, -20); scene.add(moon)
 const lampLights: THREE.PointLight[] = []
 
-function mat(color: number, rough = 0.9) { return new THREE.MeshLambertMaterial({ color }) }
+// ---------- Shared geometry / materials (keeps draw calls + memory low) ----------
+const _geoCache = new Map<string, THREE.BufferGeometry>()
+function boxGeo(w: number, h: number, d: number): THREE.BufferGeometry {
+  const k = `b${w}|${h}|${d}`; let g = _geoCache.get(k)
+  if (!g) { g = new THREE.BoxGeometry(w, h, d); _geoCache.set(k, g) }
+  return g
+}
+function sphGeo(r: number, w = 10, h = 8): THREE.BufferGeometry {
+  const k = `s${r}|${w}|${h}`; let g = _geoCache.get(k)
+  if (!g) { g = new THREE.SphereGeometry(r, w, h); _geoCache.set(k, g) }
+  return g
+}
+function cylGeo(rt: number, rb: number, h: number, seg = 10): THREE.BufferGeometry {
+  const k = `c${rt}|${rb}|${h}|${seg}`; let g = _geoCache.get(k)
+  if (!g) { g = new THREE.CylinderGeometry(rt, rb, h, seg); _geoCache.set(k, g) }
+  return g
+}
+function icoGeo(r: number): THREE.BufferGeometry {
+  const k = `i${r}`; let g = _geoCache.get(k)
+  if (!g) { g = new THREE.IcosahedronGeometry(r, 0); _geoCache.set(k, g) }
+  return g
+}
+const _matCache = new Map<number, THREE.MeshLambertMaterial>()
+function mat(color: number, rough = 0.9) {
+  let m = _matCache.get(color)
+  if (!m) { m = new THREE.MeshLambertMaterial({ color }); _matCache.set(color, m) }
+  return m
+}
+function shade(hex: number, amt: number): number {
+  const r = Math.max(0, Math.min(255, ((hex >> 16) & 255) + amt))
+  const g = Math.max(0, Math.min(255, ((hex >> 8) & 255) + amt))
+  const b = Math.max(0, Math.min(255, (hex & 255) + amt))
+  return (r << 16) | (g << 8) | b
+}
 function box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, parent: THREE.Object3D = scene): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color))
+  const m = new THREE.Mesh(boxGeo(w, h, d), mat(color))
   m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m
 }
 function signTexture(text: string, bg: string): THREE.CanvasTexture {
@@ -162,15 +209,62 @@ function signTexture(text: string, bg: string): THREE.CanvasTexture {
   g.fillStyle = '#fff'; g.font = 'bold 26px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34)
   return new THREE.CanvasTexture(c)
 }
-// Ground + lagoon (south edge = Lekki beach / lagoon)
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(170, 130), mat(0x7fae62)); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
-const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(170, 22), new THREE.MeshLambertMaterial({ color: 0x2e86c1 })); lagoon.rotation.x = -Math.PI / 2; lagoon.position.set(0, 0.05, 56); scene.add(lagoon)
-const beach = new THREE.Mesh(new THREE.PlaneGeometry(170, 8), mat(0xe8d8a0)); beach.rotation.x = -Math.PI / 2; beach.position.set(0, 0.06, 41); scene.add(beach)
-// Roads
-for (const z of [-28, -8, 12, 32]) { const r = box(150, 0.1, 7, 0x3a3f4a, 0, 0.05, z); r.castShadow = false }
-for (const x of [-52, -28, -4, 20, 44]) { const r = box(7, 0.1, 110, 0x3a3f4a, x, 0.05, 0); r.castShadow = false }
-// Centre plaza
-box(20, 0.15, 14, 0xc9b18a, 0, 0.05, 2).castShadow = false
+function stripedTexture(base: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64
+  const g = c.getContext('2d')!
+  for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fdf6e3' : base; g.fillRect(i * 16, 0, 16, 64) }
+  return new THREE.CanvasTexture(c)
+}
+function roadTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 64
+  const g = c.getContext('2d')!
+  g.fillStyle = '#3a3f4a'; g.fillRect(0, 0, 512, 64)
+  g.fillStyle = '#f5d76e'; for (let x = 0; x < 512; x += 64) g.fillRect(x, 30, 34, 4)
+  g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(0, 4, 512, 3); g.fillRect(0, 57, 512, 3)
+  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(5, 1); return t
+}
+function zebraTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 96
+  const g = c.getContext('2d')!
+  g.fillStyle = '#3a3f4a'; g.fillRect(0, 0, 128, 96)
+  g.fillStyle = '#f8fafc'; for (let x = 6; x < 128; x += 22) g.fillRect(x, 6, 12, 84)
+  return new THREE.CanvasTexture(c)
+}
+// One shared warm window-glass material — its glow is raised at night for the whole street at once.
+const windowGlass = new THREE.MeshBasicMaterial({ color: 0xf5e6b8 })
+const lampBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 })
+
+// ---------- Ground, lagoon, beach, roads, pavements ----------
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x8fb573 })
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 150), groundMat)
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
+const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(200, 26), new THREE.MeshLambertMaterial({ color: 0x2f7fb8 }))
+lagoon.rotation.x = -Math.PI / 2; lagoon.position.set(0, 0.04, 62); scene.add(lagoon)
+const beach = new THREE.Mesh(new THREE.PlaneGeometry(200, 10), mat(0xe8d8a0))
+beach.rotation.x = -Math.PI / 2; beach.position.set(0, 0.05, 44); scene.add(beach)
+const ROAD_TEX = roadTexture()
+function roadH(z: number) {
+  const r = new THREE.Mesh(new THREE.PlaneGeometry(150, 7), new THREE.MeshLambertMaterial({ map: ROAD_TEX }))
+  r.rotation.x = -Math.PI / 2; r.position.set(0, 0.08, z); r.receiveShadow = true; scene.add(r)
+  box(150, 0.14, 2.6, 0xd8d2c4, 0, 0.07, z - 4.8).castShadow = false
+  box(150, 0.14, 2.6, 0xd8d2c4, 0, 0.07, z + 4.8).castShadow = false
+}
+function roadV(x: number) {
+  const r = new THREE.Mesh(new THREE.PlaneGeometry(7, 110), new THREE.MeshLambertMaterial({ map: ROAD_TEX }))
+  r.rotation.x = -Math.PI / 2; r.rotation.z = Math.PI / 2; r.position.set(x, 0.08, 0); r.receiveShadow = true; scene.add(r)
+  box(2.6, 0.14, 110, 0xd8d2c4, x - 4.8, 0.07, 0).castShadow = false
+  box(2.6, 0.14, 110, 0xd8d2c4, x + 4.8, 0.07, 0).castShadow = false
+}
+for (const z of [-28, -8, 12, 32]) roadH(z)
+for (const x of [-52, -28, -4, 20, 44]) roadV(x)
+// Zebra crossings near the plaza
+for (const [x, z] of [[-4, -8], [20, 12]] as const) {
+  const zb = new THREE.Mesh(new THREE.PlaneGeometry(5, 7), new THREE.MeshLambertMaterial({ map: zebraTexture() }))
+  zb.rotation.x = -Math.PI / 2; zb.position.set(x, 0.1, z); scene.add(zb)
+}
+// Centre plaza — warm paving circle
+const plaza = new THREE.Mesh(new THREE.CircleGeometry(10, 28), mat(0xd9c49a))
+plaza.rotation.x = -Math.PI / 2; plaza.position.set(0, 0.09, 2); plaza.receiveShadow = true; scene.add(plaza)
 
 type POI = { id: string; name: string; x: number; z: number; color: number; sign: string; signBg: string; h: number }
 const POIS: POI[] = [
@@ -185,37 +279,195 @@ const POIS: POI[] = [
 ]
 const colliders: { x: number; z: number; hw: number; hd: number }[] = []
 const beacons = new Map<string, THREE.Mesh>()
-for (const p of POIS) {
-  if (p.id !== 'park' && p.id !== 'bus') {
-    const b = box(12, p.h, 10, p.color, p.x, p.h / 2, p.z)
-    // windows
-    for (let i = -1; i <= 1; i++) for (let f = 0; f < Math.min(2, Math.floor(p.h / 3)); f++)
-      box(2, 1.4, 0.2, 0xffe9a8, p.x + i * 3.6, 2 + f * 3, p.z + 5.05).castShadow = false
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.2), new THREE.MeshBasicMaterial({ map: signTexture(p.sign, p.signBg) }))
-    sign.position.set(p.x, p.h + 1.2, p.z + 5.1); scene.add(sign)
-    colliders.push({ x: p.x, z: p.z, hw: 6.5, hd: 5.5 })
+
+function windowRow(g: THREE.Group, y: number, skipCentre: boolean) {
+  for (const wx of [-3.6, 0, 3.6]) {
+    if (skipCentre && wx === 0) continue
+    const frame = box(2.1, 1.5, 0.18, 0x2c3e50, wx, y, 5.02, g); frame.castShadow = false
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.25), windowGlass)
+    glass.position.set(wx, y, 5.13); g.add(glass)
   }
-  // beacon ring on the ground
+}
+function buildPOI(p: POI) {
+  if (p.id === 'park' || p.id === 'bus') return
+  const g = new THREE.Group(); g.position.set(p.x, 0, p.z); scene.add(g)
+  box(12, p.h, 10, p.color, 0, p.h / 2, 0, g)
+  // Upper storey, set back — gives the 2-storey street look from the doc
+  if (p.h >= 6) {
+    box(10, 2.4, 8, shade(p.color, -22), 0, p.h + 1.2, -0.5, g)
+    box(10.6, 0.35, 8.6, 0x2c3e50, 0, p.h + 2.55, -0.5, g)
+    windowRow(g, p.h + 1.2, false)
+  } else {
+    box(12.5, 0.35, 10.5, 0x2c3e50, 0, p.h + 0.15, 0, g)
+  }
+  // Ground floor: door + steps + shopfront glass
+  box(1.8, 2.8, 0.25, 0x2c3e50, 0, 1.4, 5.05, g).castShadow = false
+  box(2.6, 0.25, 1.2, 0xd8d2c4, 0, 0.12, 5.6, g).castShadow = false
+  for (const sx of [-4.4, 4.4]) {
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.2), windowGlass)
+    glass.position.set(sx, 1.6, 5.06); g.add(glass)
+    box(3.5, 0.18, 0.18, 0x2c3e50, sx, 2.8, 5.05, g).castShadow = false
+  }
+  // Windows on the floors above the shopfront
+  const floors = Math.max(1, Math.floor((p.h - 1) / 3))
+  for (let f = 1; f < floors; f++) windowRow(g, 2.2 + f * 3, false)
+  // Side windows
+  for (const s of [-1, 1]) for (const wy of [2.4, 5.2]) {
+    if (wy > p.h - 0.8) continue
+    const frame = box(0.18, 1.5, 2.1, 0x2c3e50, s * 6.02, wy, 0, g); frame.castShadow = false
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.25), windowGlass)
+    glass.position.set(s * 6.13, wy, 0); glass.rotation.y = s * Math.PI / 2; g.add(glass)
+  }
+  // Striped awning over the shopfront, like the doc's street
+  const awn = new THREE.Mesh(boxGeo(11, 0.18, 2.6), new THREE.MeshLambertMaterial({ map: stripedTexture('#' + p.color.toString(16).padStart(6, '0')) }))
+  awn.position.set(0, 3.5, 6.1); awn.rotation.x = -0.28; awn.castShadow = true; g.add(awn)
+  // Balcony on taller buildings
+  if (p.h >= 7) {
+    box(7, 0.25, 1.8, 0xd8d2c4, 0, 4.4, 5.9, g).castShadow = false
+    for (let i = -3; i <= 3; i++) box(0.12, 1, 0.12, 0x2c3e50, i, 5, 6.7, g).castShadow = false
+    box(7, 0.12, 0.12, 0x2c3e50, 0, 5.5, 6.7, g).castShadow = false
+  }
+  const signY = p.h >= 6 ? p.h + 4 : p.h + 1.4
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.2), new THREE.MeshBasicMaterial({ map: signTexture(p.sign, p.signBg) }))
+  sign.position.set(0, signY, 5.1); g.add(sign)
+  colliders.push({ x: p.x, z: p.z, hw: 6.5, hd: 5.5 })
+}
+for (const p of POIS) {
+  buildPOI(p)
   const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 3, 24), new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }))
   ring.rotation.x = -Math.PI / 2; ring.position.set(p.x, 0.12, p.z + (p.id === 'park' || p.id === 'bus' ? 0 : 8)); scene.add(ring)
   beacons.set(p.id, ring)
 }
-// Extra decorative buildings (fill the district)
-const DECOR: [number, number, number][] = [[-16, -38, 0x95a5a6], [32, -38, 0x7f8c8d], [-16, 22, 0xa569bd], [8, 22, 0x5d6d7e], [56, 2, 0xca6f1e], [-64, -38, 0x48c9b0], [56, -38, 0xaf7ac5], [-64, 22, 0x5499c7]]
-for (const [x, z, c] of DECOR) { const h = 5 + Math.random() * 6; box(11, h, 9, c, x, h / 2, z); colliders.push({ x, z, hw: 6, hd: 5 }) }
-// Trees + lamps + market stalls + parked danfo
-function tree(x: number, z: number) { const t = new THREE.Group(); const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 2.4), mat(0x6e4b2a)); trunk.position.y = 1.2; const top = new THREE.Mesh(new THREE.SphereGeometry(1.8, 8, 6), mat(0x1e8449)); top.position.y = 3.4; t.add(trunk, top); t.position.set(x, 0, z); scene.add(t) }
-for (const [x, z] of [[-10, -14], [10, -14], [-10, 18], [10, 18], [26, 18], [38, 18], [-46, 30], [26, 30], [40, -24], [-46, -24], [52, 22], [-58, 2]] as const) tree(x, z)
-for (const [x, z] of [[-8, -24], [16, -24], [-8, 8], [16, 8], [-8, 28], [16, 28]] as const) {
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 5), mat(0x2c3e50)); pole.position.set(x, 2.5, z); scene.add(pole)
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe9a8 })); bulb.position.set(x, 5.1, z); scene.add(bulb)
-  const pl = new THREE.PointLight(0xffd97a, 0, 18); pl.position.set(x, 5, z); scene.add(pl); lampLights.push(pl)
+// Extra decorative buildings — same 2-storey treatment, varied colours
+const DECOR: [number, number, number][] = [[-16, -38, 0x2e86c1], [32, -38, 0x1abc9c], [-16, 22, 0xa569bd], [8, 22, 0x5d6d7e], [56, 2, 0xca6f1e], [-64, -38, 0x48c9b0], [56, -38, 0xaf7ac5], [-64, 22, 0x5499c7]]
+for (const [x, z, c] of DECOR) {
+  const h = 5 + Math.random() * 4
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g)
+  box(11, h, 9, c, 0, h / 2, 0, g)
+  box(9, 2.2, 7.5, shade(c, -22), 0, h + 1.1, -0.4, g)
+  box(9.6, 0.3, 8.1, 0x2c3e50, 0, h + 2.35, -0.4, g)
+  for (const wy of [2.2, 5.0]) {
+    if (wy > h - 0.6) continue
+    for (const wx of [-3.4, 0, 3.4]) {
+      box(2, 1.4, 0.18, 0x2c3e50, wx, wy, 4.55, g).castShadow = false
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.15), windowGlass)
+      glass.position.set(wx, wy, 4.66); g.add(glass)
+    }
+  }
+  box(1.8, 2.6, 0.25, 0x2c3e50, 0, 1.3, 4.55, g).castShadow = false
+  colliders.push({ x, z, hw: 6, hd: 5 })
 }
-for (let i = 0; i < 4; i++) { box(3, 0.3, 2.4, 0xe74c3c, -46 + i * 4.5, 2.2, -14); box(0.2, 2.2, 0.2, 0x7f8c8d, -47.4 + i * 4.5, 1.1, -15); box(0.2, 2.2, 0.2, 0x7f8c8d, -44.6 + i * 4.5, 1.1, -15) }
-// Danfo (yellow bus) parked at bus stop
-const danfo = new THREE.Group(); box(5.4, 2.2, 2.4, 0xf1c40f, 0, 1.5, 0, danfo); box(5.0, 1, 2.2, 0x2e86c1, 0, 2.9, 0, danfo); danfo.position.set(6, 0, -4); scene.add(danfo)
 
-// Rain particles
+// ---------- Trees, lamps, benches, planters, cars ----------
+const TREE_GREENS = [0x2e8b57, 0x27ae60, 0x1e8449, 0x58a05c]
+function tree(x: number, z: number, s = 1) {
+  const t = new THREE.Group()
+  const trunk = new THREE.Mesh(cylGeo(0.22, 0.34, 2.4), mat(0x6e4b2a)); trunk.position.y = 1.2; trunk.castShadow = true; t.add(trunk)
+  const c1 = TREE_GREENS[Math.floor(Math.random() * TREE_GREENS.length)]
+  const c2 = TREE_GREENS[Math.floor(Math.random() * TREE_GREENS.length)]
+  const top1 = new THREE.Mesh(icoGeo(1.9), mat(c1)); top1.position.y = 3.6; top1.castShadow = true; t.add(top1)
+  const top2 = new THREE.Mesh(icoGeo(1.3), mat(c2)); top2.position.set(1.1, 2.9, 0.4); top2.castShadow = true; t.add(top2)
+  const top3 = new THREE.Mesh(icoGeo(1.1), mat(c1)); top3.position.set(-1, 3.1, -0.5); top3.castShadow = true; t.add(top3)
+  t.position.set(x, 0, z); t.scale.setScalar(s); scene.add(t)
+}
+function palm(x: number, z: number) {
+  const t = new THREE.Group()
+  const trunk = new THREE.Mesh(cylGeo(0.22, 0.32, 4.5), mat(0x8a6d3b)); trunk.position.y = 2.25; trunk.rotation.z = 0.12; trunk.castShadow = true; t.add(trunk)
+  for (let i = 0; i < 5; i++) {
+    const frond = new THREE.Mesh(sphGeo(1.5, 8, 6), mat(0x27ae60))
+    frond.scale.set(1.4, 0.28, 0.55); frond.position.y = 4.6
+    frond.rotation.y = (i / 5) * Math.PI * 2; frond.position.x = Math.cos((i / 5) * Math.PI * 2) * 0.9; frond.position.z = Math.sin((i / 5) * Math.PI * 2) * 0.9
+    frond.castShadow = true; t.add(frond)
+  }
+  t.position.set(x, 0, z); scene.add(t)
+}
+for (const [x, z] of [[-10, -14], [10, -14], [-10, 18], [10, 18], [26, 18], [38, 18], [-46, 30], [26, 30], [40, -24], [-46, -24], [52, 22], [-58, 2], [-58, -14], [52, -24], [-20, 36], [20, 36]] as const) tree(x, z, 0.9 + Math.random() * 0.4)
+for (const [x, z] of [[-30, 41], [-10, 42], [12, 41], [34, 42], [52, 41]] as const) palm(x, z)
+function bench(x: number, z: number, rot = 0) {
+  const g = new THREE.Group()
+  box(2.2, 0.14, 0.6, 0x8a6d3b, 0, 0.55, 0, g)
+  box(2.2, 0.7, 0.12, 0x8a6d3b, 0, 0.95, -0.28, g)
+  box(0.12, 0.55, 0.5, 0x2c3e50, -0.9, 0.28, 0, g)
+  box(0.12, 0.55, 0.5, 0x2c3e50, 0.9, 0.28, 0, g)
+  g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g)
+}
+bench(28, 18, 0.2); bench(36, 26, -0.4); bench(-6, 6, 0); bench(6, -2, Math.PI)
+function planter(x: number, z: number) {
+  box(1.3, 0.6, 1.3, 0xc0392b, x, 0.3, z)
+  const bush = new THREE.Mesh(icoGeo(0.75), mat(0x27ae60)); bush.position.set(x, 0.95, z); bush.castShadow = true; scene.add(bush)
+  const fl = new THREE.Mesh(sphGeo(0.22, 8, 6), mat(0xe74c3c)); fl.position.set(x + 0.3, 1.35, z + 0.2); scene.add(fl)
+}
+for (const [x, z] of [[-8, -12], [14, -12], [-8, 16], [14, 16], [-34, 8], [26, 8]] as const) planter(x, z)
+// Street lamps — warm bulbs that actually light the street at night
+for (const [x, z] of [[-8, -24], [16, -24], [-8, 8], [16, 8], [-8, 28], [16, 28]] as const) {
+  const pole = new THREE.Mesh(cylGeo(0.12, 0.12, 5), mat(0x2c3e50)); pole.position.set(x, 2.5, z); scene.add(pole)
+  const arm = new THREE.Mesh(cylGeo(0.08, 0.08, 1.2), mat(0x2c3e50)); arm.rotation.z = Math.PI / 2; arm.position.set(x + 0.5, 4.9, z); scene.add(arm)
+  const bulb = new THREE.Mesh(sphGeo(0.38, 10, 8), lampBulbMat); bulb.position.set(x + 1, 4.8, z); scene.add(bulb)
+  const pl = new THREE.PointLight(0xffd97a, 0, 20); pl.position.set(x + 1, 4.8, z); scene.add(pl); lampLights.push(pl)
+}
+// Market stalls with striped canopies
+for (let i = 0; i < 4; i++) {
+  const sx = -46 + i * 4.5
+  const canopy = new THREE.Mesh(boxGeo(3.4, 0.25, 2.6), new THREE.MeshLambertMaterial({ map: stripedTexture(i % 2 ? '#27ae60' : '#e74c3c') }))
+  canopy.position.set(sx, 2.4, -14); canopy.rotation.x = 0.12; canopy.castShadow = true; scene.add(canopy)
+  box(3, 0.9, 2, 0x8a6d3b, sx, 0.45, -14)
+  box(0.15, 2.4, 0.15, 0x7f8c8d, sx - 1.5, 1.2, -15.1)
+  box(0.15, 2.4, 0.15, 0x7f8c8d, sx + 1.5, 1.2, -15.1)
+  // colourful produce on the counter
+  for (let j = 0; j < 3; j++) {
+    const fruit = new THREE.Mesh(sphGeo(0.22, 8, 6), mat([0xe74c3c, 0xf39c12, 0x27ae60][j]))
+    fruit.position.set(sx - 0.8 + j * 0.8, 1.05, -14); scene.add(fruit)
+  }
+}
+// Cars + danfo — shaped bodies, cabins, wheels, headlights (not boxes on their own)
+function makeCar(color: number, x: number, z: number, rot = 0, danfo = false) {
+  const g = new THREE.Group()
+  box(4.4, danfo ? 1.1 : 0.75, 2.0, color, 0, 0.75, 0, g)
+  if (danfo) {
+    box(4.0, 0.9, 1.85, 0xf1c40f, 0, 1.7, 0, g)
+    box(4.45, 0.28, 2.02, 0x2e86c1, 0, 1.05, 0, g)
+    for (const s of [-1, 1]) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.6), new THREE.MeshStandardMaterial({ color: 0x1a2a3a, roughness: 0.2, metalness: 0.4 }))
+      win.position.set(0, 1.75, s * 0.94); if (s < 0) win.rotation.y = Math.PI; g.add(win)
+    }
+  } else {
+    box(2.4, 0.65, 1.8, shade(color, -30), -0.2, 1.35, 0, g)
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.5), new THREE.MeshStandardMaterial({ color: 0x1a2a3a, roughness: 0.2, metalness: 0.4 }))
+    win.position.set(-0.2, 1.4, 0.92); g.add(win)
+  }
+  for (const [wx, wz] of [[-1.4, 0.95], [1.4, 0.95], [-1.4, -0.95], [1.4, -0.95]] as const) {
+    const wheel = new THREE.Mesh(cylGeo(0.42, 0.42, 0.3, 12), mat(0x1a1a1a))
+    wheel.rotation.x = Math.PI / 2; wheel.position.set(wx, 0.42, wz); wheel.castShadow = true; g.add(wheel)
+    const hub = new THREE.Mesh(cylGeo(0.2, 0.2, 0.32, 8), mat(0xbdc3c7))
+    hub.rotation.x = Math.PI / 2; hub.position.set(wx, 0.42, wz); g.add(hub)
+  }
+  for (const s of [-1, 1]) {
+    const light = new THREE.Mesh(sphGeo(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff6c9 }))
+    light.position.set(2.22, 0.75, s * 0.6); g.add(light)
+  }
+  g.position.set(x, 0, z); g.rotation.y = rot; scene.add(g)
+  colliders.push({ x, z, hw: 2.6, hd: 1.4 })
+  return g
+}
+makeCar(0xf1c40f, 6, -4, 0, true) // the danfo at the bus stop
+makeCar(0x2e86c1, -20, -11.5, 0.05)
+makeCar(0xe74c3c, 28, 8.5, -0.04)
+makeCar(0xecf0f1, -12, 28.5, 0.02)
+makeCar(0x27ae60, 44, -11.5, 0)
+// Bus stop shelter
+box(4.5, 0.25, 2, 0x2c3e50, 0, 2.6, -6.5)
+for (const px of [-2, 2]) box(0.15, 2.6, 0.15, 0x2c3e50, px, 1.3, -6.5)
+bench(0, -6.2, 0)
+// Freedom Park — flower beds + benches
+for (const [x, z] of [[26, 26], [38, 26], [26, 16], [38, 16]] as const) {
+  box(2.4, 0.5, 1.2, 0x8a6d3b, x, 0.25, z)
+  for (let j = 0; j < 4; j++) {
+    const fl = new THREE.Mesh(sphGeo(0.2, 8, 6), mat([0xe74c3c, 0xf39c12, 0x9b59b6, 0xecf0f1][j]))
+    fl.position.set(x - 0.8 + j * 0.55, 0.65, z); scene.add(fl)
+  }
+}
+
+// ---------- Rain, puddles, clouds, stars ----------
 const RAIN_N = 900
 const rainGeo = new THREE.BufferGeometry()
 const rainPos = new Float32Array(RAIN_N * 3)
@@ -223,6 +475,36 @@ for (let i = 0; i < RAIN_N; i++) { rainPos[i * 3] = (Math.random() - 0.5) * 120;
 rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3))
 const rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color: 0x9fc5e8, size: 0.35, transparent: true, opacity: 0.8 }))
 rain.visible = false; scene.add(rain)
+// Puddles appear when it rains — wet-street feel from the doc's rain panel
+const puddles: THREE.Mesh[] = []
+for (const [x, z, r] of [[-20, -8, 2.2], [8, 12, 1.8], [30, -8, 2.5], [-40, 12, 1.6], [0, 32, 2], [20, -28, 1.7]] as const) {
+  const p = new THREE.Mesh(new THREE.CircleGeometry(r, 20), new THREE.MeshStandardMaterial({ color: 0x7fb3d5, transparent: true, opacity: 0.55, roughness: 0.05, metalness: 0.5 }))
+  p.rotation.x = -Math.PI / 2; p.position.set(x, 0.12, z); p.visible = false; scene.add(p); puddles.push(p)
+}
+// Drifting low-poly clouds
+const clouds: THREE.Group[] = []
+for (let i = 0; i < 5; i++) {
+  const cl = new THREE.Group()
+  const cm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 })
+  for (let j = 0; j < 3; j++) {
+    const s = new THREE.Mesh(sphGeo(3 + Math.random() * 2, 8, 6), cm)
+    s.scale.y = 0.45; s.position.set(j * 3.5 - 3.5, Math.random(), Math.random() * 2); cl.add(s)
+  }
+  cl.position.set((Math.random() - 0.5) * 140, 36 + Math.random() * 10, (Math.random() - 0.5) * 100)
+  scene.add(cl); clouds.push(cl)
+}
+// Stars — only visible at night
+const starGeo = new THREE.BufferGeometry()
+const starPos = new Float32Array(350 * 3)
+for (let i = 0; i < 350; i++) {
+  const a = Math.random() * Math.PI * 2, e = Math.random() * Math.PI * 0.45 + 0.08
+  starPos[i * 3] = Math.cos(a) * Math.cos(e) * 220
+  starPos[i * 3 + 1] = Math.sin(e) * 220
+  starPos[i * 3 + 2] = Math.sin(a) * Math.cos(e) * 220
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3))
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, transparent: true, opacity: 0.9 }))
+stars.visible = false; scene.add(stars)
 // Delivery / task beacons
 const taskBeacons: THREE.Mesh[] = []
 function spawnTaskBeacon(x: number, z: number, color = 0x10b981): THREE.Mesh {
@@ -231,19 +513,73 @@ function spawnTaskBeacon(x: number, z: number, color = 0x10b981): THREE.Mesh {
 }
 function clearTaskBeacons() { for (const m of taskBeacons) scene.remove(m); taskBeacons.length = 0 }
 
-// ---------- Avatar ----------
-function makePerson(skin: string, hair: string, shirt: string, pants = '#1f2937'): THREE.Group {
+// ---------- Avatars — properly proportioned low-poly people, not boxes ----------
+// Height ~1.8m: legs 0.85, torso 0.65, head ~0.42. Limbs pivot at hip/shoulder
+// so walking swings them; the torso breathes when idle.
+type HairStyle = 'short' | 'bun' | 'dreads' | 'afro' | 'cap'
+function makePerson(skin: string, hair: string, shirt: string, pants = '#1f2937', hairStyle: HairStyle = 'short'): THREE.Group {
   const g = new THREE.Group()
-  const sk = mat(new THREE.Color(skin).getHex()), hr = mat(new THREE.Color(hair).getHex()), sh = mat(new THREE.Color(shirt).getHex()), pa = mat(new THREE.Color(pants).getHex())
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), sk); head.position.y = 1.62; g.add(head)
-  const hairM = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.22, 0.66), hr); hairM.position.y = 1.98; g.add(hairM)
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.85, 0.45), sh); torso.position.y = 1.0; g.add(torso)
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.36), pa); legL.position.set(-0.22, 0.38, 0); g.add(legL)
-  const legR = legL.clone(); legR.position.x = 0.22; g.add(legR)
-  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.7, 0.26), sh); armL.position.set(-0.56, 1.0, 0); g.add(armL)
-  const armR = armL.clone(); armR.position.x = 0.56; g.add(armR)
-  g.traverse(o => { if (o instanceof THREE.Mesh) { o.castShadow = true } })
-  g.userData = { legL, legR, armL, armR }
+  const sk = mat(new THREE.Color(skin).getHex()), hr = mat(new THREE.Color(hair).getHex())
+  const sh = mat(new THREE.Color(shirt).getHex()), pa = mat(new THREE.Color(pants).getHex())
+  const dark = mat(0x1a1a1a)
+  // Legs — pivoted groups at the hip
+  const mkLeg = (sx: number) => {
+    const hip = new THREE.Group(); hip.position.set(sx * 0.11, 0.85, 0)
+    const leg = new THREE.Mesh(cylGeo(0.085, 0.065, 0.78, 8), pa); leg.position.y = -0.4; leg.castShadow = true; hip.add(leg)
+    const shoe = new THREE.Mesh(boxGeo(0.17, 0.09, 0.3), dark); shoe.position.set(0, -0.8, 0.05); shoe.castShadow = true; hip.add(shoe)
+    g.add(hip); return hip
+  }
+  const legL = mkLeg(-1), legR = mkLeg(1)
+  // Torso — tapered, shirt-coloured, with a collar
+  const torso = new THREE.Group(); torso.position.y = 0.85; g.add(torso)
+  const chest = new THREE.Mesh(cylGeo(0.19, 0.24, 0.62, 10), sh); chest.position.y = 0.33; chest.castShadow = true; torso.add(chest)
+  const collar = new THREE.Mesh(cylGeo(0.13, 0.15, 0.1, 10), sh); collar.position.y = 0.66; torso.add(collar)
+  // Arms — pivoted groups at the shoulder
+  const mkArm = (sx: number) => {
+    const sh2 = new THREE.Group(); sh2.position.set(sx * 0.27, 1.42, 0)
+    const arm = new THREE.Mesh(cylGeo(0.055, 0.05, 0.6, 8), sh); arm.position.y = -0.3; arm.castShadow = true; sh2.add(arm)
+    const hand = new THREE.Mesh(sphGeo(0.07, 8, 6), sk); hand.position.y = -0.63; sh2.add(hand)
+    g.add(sh2); return sh2
+  }
+  const armL = mkArm(-1), armR = mkArm(1)
+  // Neck + head with a face
+  const neck = new THREE.Mesh(cylGeo(0.07, 0.08, 0.12, 8), sk); neck.position.y = 1.52; g.add(neck)
+  const headG = new THREE.Group(); headG.position.y = 1.68; g.add(headG)
+  const head = new THREE.Mesh(sphGeo(0.21, 14, 12), sk); head.scale.set(1, 1.08, 0.95); head.castShadow = true; headG.add(head)
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(sphGeo(0.028, 8, 6), dark); eye.position.set(s * 0.07, 0.02, 0.19); headG.add(eye)
+    const brow = new THREE.Mesh(boxGeo(0.07, 0.015, 0.02), hr); brow.position.set(s * 0.07, 0.09, 0.195); headG.add(brow)
+    const ear = new THREE.Mesh(sphGeo(0.045, 8, 6), sk); ear.position.set(s * 0.2, 0, 0); headG.add(ear)
+  }
+  const nose = new THREE.Mesh(boxGeo(0.04, 0.07, 0.05), sk); nose.position.set(0, -0.04, 0.2); headG.add(nose)
+  const mouth = new THREE.Mesh(boxGeo(0.08, 0.014, 0.015), dark); mouth.position.set(0, -0.11, 0.195); headG.add(mouth)
+  // Hair — style changes the silhouette
+  const hairMat = hr
+  if (hairStyle === 'afro') {
+    const afro = new THREE.Mesh(sphGeo(0.26, 12, 10), hairMat); afro.position.y = 0.08; afro.scale.y = 0.9; afro.castShadow = true; headG.add(afro)
+  } else if (hairStyle === 'dreads') {
+    const cap = new THREE.Mesh(sphGeo(0.22, 12, 8, 0, Math.PI * 2, 0, 1.5), hairMat); cap.position.y = 0.02; headG.add(cap)
+    for (let i = 0; i < 5; i++) {
+      const d = new THREE.Mesh(cylGeo(0.035, 0.03, 0.3, 6), hairMat)
+      const a = (i / 5) * Math.PI * 2
+      d.position.set(Math.cos(a) * 0.17, -0.08, Math.sin(a) * 0.15 - 0.05); d.rotation.z = Math.cos(a) * 0.25; headG.add(d)
+    }
+  } else if (hairStyle === 'bun') {
+    const cap = new THREE.Mesh(sphGeo(0.22, 12, 8, 0, Math.PI * 2, 0, 1.5), hairMat); cap.position.y = 0.02; headG.add(cap)
+    const bun = new THREE.Mesh(sphGeo(0.09, 10, 8), hairMat); bun.position.set(0, 0.22, -0.14); headG.add(bun)
+  } else if (hairStyle === 'cap') {
+    const cap = new THREE.Mesh(sphGeo(0.22, 12, 8, 0, Math.PI * 2, 0, 1.2), hairMat); cap.position.y = 0.03; headG.add(cap)
+    const brim = new THREE.Mesh(boxGeo(0.3, 0.03, 0.2), hairMat); brim.position.set(0, 0.06, 0.26); headG.add(brim)
+  } else {
+    const cap = new THREE.Mesh(sphGeo(0.22, 12, 8, 0, Math.PI * 2, 0, 1.45), hairMat); cap.position.y = 0.02; headG.add(cap)
+  }
+  // Umbrella — only shown when it is actually raining
+  const umbrella = new THREE.Group()
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.35, 10), mat(0xf59e0b)); canopy.position.y = 2.35; umbrella.add(canopy)
+  const stick = new THREE.Mesh(cylGeo(0.02, 0.02, 0.9, 6), mat(0x2c3e50)); stick.position.y = 1.95; umbrella.add(stick)
+  umbrella.visible = false; g.add(umbrella)
+  g.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow = true })
+  g.userData = { legL, legR, armL, armR, torso, head: headG, umbrella }
   return g
 }
 let player = makePerson(S.skin, S.hair, S.shirt)
@@ -257,7 +593,7 @@ function nameSprite(text: string): THREE.Sprite {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true }))
   s.scale.set(3.2, 0.8, 1); return s
 }
-const playerTag = nameSprite(S.name || 'You'); playerTag.position.y = 2.5; player.add(playerTag)
+const playerTag = nameSprite(S.name || 'You'); playerTag.position.y = 2.35; player.add(playerTag)
 
 // ---------- Simulated neighbours (labelled — NOT real players) ----------
 type Neighbour = { name: string; job: string; group: THREE.Group; x: number; z: number; tx: number; tz: number; speed: number; pause: number; line: string }
@@ -272,42 +608,161 @@ const NEIGHBOUR_LINES: Record<string, string> = {
   Blessing: 'I teach the coding class on Saturdays. Bring your laptop — I mean, your phone.',
 }
 const neighbours: Neighbour[] = []
-const NB_DEFS = [
-  ['Adaeze', 'Café Worker', '#e74c3c', '#2c3e50', '#f39c12'], ['Tunde', 'Delivery Rider', '#3498db', '#1a1a1a', '#f1c40f'],
-  ['Chidi', 'Music Student', '#9b59b6', '#1a1a1a', '#2ecc71'], ['Amara', 'Market Trader', '#e67e22', '#4a235a', '#ecf0f1'],
-  ['Ibrahim', 'Bus Driver', '#16a085', '#1a1a1a', '#f1c40f'], ['Ngozi', 'Shop Assistant', '#d63384', '#1a1a1a', '#ffffff'],
-  ['Femi', 'Cleaner', '#5d6d7e', '#1a1a1a', '#3498db'], ['Blessing', 'Coding Teacher', '#0f766e', '#1a1a1a', '#f39c12'],
-] as const
-for (const [name, job, shirt, hair, skin] of NB_DEFS) {
-  const g = makePerson(skin, hair, shirt)
+const NB_DEFS: [string, string, string, string, string, HairStyle][] = [
+  ['Adaeze', 'Café Worker', '#e74c3c', '#2c3e50', '#f39c12', 'bun'],
+  ['Tunde', 'Delivery Rider', '#3498db', '#1a1a1a', '#f1c40f', 'short'],
+  ['Chidi', 'Music Student', '#9b59b6', '#1a1a1a', '#2ecc71', 'dreads'],
+  ['Amara', 'Market Trader', '#e67e22', '#4a235a', '#ecf0f1', 'afro'],
+  ['Ibrahim', 'Bus Driver', '#16a085', '#1a1a1a', '#f1c40f', 'cap'],
+  ['Ngozi', 'Shop Assistant', '#d63384', '#1a1a1a', '#ffffff', 'bun'],
+  ['Femi', 'Cleaner', '#5d6d7e', '#1a1a1a', '#3498db', 'short'],
+  ['Blessing', 'Coding Teacher', '#0f766e', '#1a1a1a', '#f39c12', 'afro'],
+]
+for (const [name, job, shirt, hair, skin, style] of NB_DEFS) {
+  const g = makePerson(skin, hair, shirt, '#1f2937', style)
   const x = (Math.random() - 0.5) * 80, z = (Math.random() - 0.5) * 60
   g.position.set(x, 0, z)
-  const tag = nameSprite(name); tag.position.y = 2.5; g.add(tag)
+  const tag = nameSprite(name); tag.position.y = 2.35; g.add(tag)
   scene.add(g)
   neighbours.push({ name, job, group: g, x, z, tx: x, tz: z, speed: 1.2 + Math.random(), pause: 0, line: NEIGHBOUR_LINES[name] || 'Hello, neighbour!' })
 }
 
 // ---------- Weather / day-night on scene ----------
 let sceneHour = lagosHour()
+let debugHour: number | null = null
 function applyWeatherToScene() {
   rain.visible = W.rain
-  scene.fog = new THREE.Fog(W.rain ? 0x8fa3b0 : 0x87ceeb, W.rain ? 55 : 90, W.rain ? 150 : 220)
+  for (const p of puddles) p.visible = W.rain
+  for (const n of neighbours) (n.group.userData.umbrella as THREE.Group).visible = W.rain
+  player.userData.umbrella.visible = W.rain
+  groundMat.color.setHex(W.rain ? 0x6f9a5e : 0x8fb573)
+  scene.fog = new THREE.Fog(W.rain ? 0x8fa3b0 : 0x87ceeb, W.rain ? 55 : 90, W.rain ? 150 : 260)
   if (W.rain) toast(`🌧️ Live weather: it is raining in Lagos right now — delivery pay ×1.5`)
 }
 function applyTimeOfDay() {
   const h = sceneHour
   const day = h >= 6 && h < 18
-  const dawn = (h >= 5 && h < 7) || (h >= 17 && h < 19)
-  const sky = day ? (dawn ? 0xf5b971 : 0x87ceeb) : 0x0b1e3a
+  const golden = (h >= 5 && h < 8) || (h >= 17 && h < 19)
+  // Sky + light follow the real hour — golden hour at dawn/dusk, deep blue at night
+  const sky = !day ? 0x0b1e3a : golden ? 0xf7b267 : 0x87ceeb
   scene.background = new THREE.Color(sky)
-  sun.intensity = day ? (dawn ? 0.9 : 1.6) : 0.05
-  moon.intensity = day ? 0 : 0.5
-  hemi.intensity = day ? 0.9 : 0.35
-  for (const l of lampLights) l.intensity = day ? 0 : 14
+  scene.fog = new THREE.Fog(sky, W.rain ? 55 : 90, W.rain ? 150 : 260)
+  sun.color.setHex(!day ? 0x8fa8ff : golden ? 0xffb36b : 0xfff3d6)
+  sun.intensity = !day ? 0.05 : golden ? 1.1 : 1.7
+  moon.intensity = day ? 0 : 0.6
+  hemi.intensity = !day ? 0.3 : golden ? 0.75 : 0.95
+  hemi.color.setHex(!day ? 0x8fa8ff : golden ? 0xffe0b3 : 0xfff4e0)
+  for (const l of lampLights) l.intensity = day ? 0 : 16
+  windowGlass.color.setHex(!day ? 0xff9d3c : golden ? 0xffc861 : 0xf5e6b8)
+  stars.visible = !day
   const t = ((h - 6) / 12) * Math.PI
   sun.position.set(Math.cos(t) * 60, Math.max(8, Math.sin(t) * 60), 25)
 }
 applyTimeOfDay()
+
+// ---------- Skill Academy interior (3D) ----------
+// A warm studio room, like the doc's Academy image: mixing desk, speakers,
+// laptops, plants, big windows. It lives far north of the district so the
+// street fog hides it until you walk in.
+const interiorGroup = new THREE.Group()
+interiorGroup.position.set(0, 0, -120)
+interiorGroup.visible = false
+scene.add(interiorGroup)
+{
+  const R = interiorGroup
+  box(16, 0.2, 10, 0xb08968, 0, 0.1, 0, R) // wooden floor
+  box(16, 5, 0.3, 0xf3e5c8, 0, 2.5, -5, R) // back wall
+  box(0.3, 5, 10, 0xf3e5c8, -8, 2.5, 0, R)
+  box(0.3, 5, 10, 0xf3e5c8, 8, 2.5, 0, R)
+  box(16, 1.1, 0.3, 0xf3e5c8, 0, 0.55, 5, R) // low front wall
+  for (const px of [-5.4, 0, 5.4]) box(0.35, 3.9, 0.35, 0xf3e5c8, px, 3, 5, R)
+  box(16, 0.35, 0.4, 0x8a6d3b, 0, 4.9, 5, R)
+  // Big windows with a golden street glow behind them
+  for (const wx of [-2.7, 2.7]) {
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.6), new THREE.MeshBasicMaterial({ color: 0xf7b267 }))
+    glow.position.set(wx, 3, 5.05); glow.rotation.y = Math.PI; R.add(glow)
+  }
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(2.4, 24), mat(0x0f766e))
+  rug.rotation.x = -Math.PI / 2; rug.position.set(0, 0.22, 0.5); R.add(rug)
+  // Mixing desk with faders, knobs and a glowing screen
+  box(5.5, 0.9, 1.7, 0x1f2937, 0, 0.45, -2.5, R)
+  box(5.5, 0.15, 1.7, 0x374151, 0, 0.95, -2.5, R)
+  for (let i = 0; i < 8; i++) {
+    box(0.12, 0.3, 0.5, 0xf59e0b, -2.2 + i * 0.62, 1.1, -2.5, R).castShadow = false
+    const knob = new THREE.Mesh(cylGeo(0.09, 0.09, 0.12, 8), mat(0xecf0f1)); knob.position.set(-2.2 + i * 0.62, 1.08, -3.1); R.add(knob)
+  }
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), new THREE.MeshBasicMaterial({ color: 0x14b8a6 }))
+  screen.position.set(0, 1.7, -3.2); screen.rotation.x = -0.25; R.add(screen)
+  // Studio speakers
+  for (const sx of [-4.2, 4.2]) {
+    box(1, 1.5, 0.9, 0x1f2937, sx, 0.75, -3.8, R)
+    const cone = new THREE.Mesh(new THREE.CircleGeometry(0.32, 16), mat(0x111827)); cone.position.set(sx, 0.7, -3.34); R.add(cone)
+    const cone2 = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16), mat(0x374151)); cone2.position.set(sx, 1.25, -3.34); R.add(cone2)
+  }
+  // Laptop tables
+  for (const tx of [-5.5, 5.5]) {
+    box(2.6, 0.12, 1.4, 0x8a6d3b, tx, 0.75, 1.5, R)
+    for (const lx of [-0.6, 0.6]) box(0.12, 0.75, 0.12, 0x2c3e50, tx + lx, 0.38, 1.5, R)
+    const lap = new THREE.Mesh(boxGeo(0.9, 0.06, 0.6), mat(0x1f2937)); lap.position.set(tx, 0.85, 1.5); R.add(lap)
+    const lapScr = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.55), new THREE.MeshBasicMaterial({ color: tx < 0 ? 0x0ea5e9 : 0xf59e0b }))
+    lapScr.position.set(tx, 1.15, 1.32); lapScr.rotation.x = -0.3; R.add(lapScr)
+  }
+  // Sofa with teal cushions, plants, whiteboard, pendant lamps
+  box(3.4, 0.5, 1.2, 0x8e44ad, 5.2, 0.45, 3.2, R)
+  box(3.4, 0.9, 0.3, 0x8e44ad, 5.2, 0.9, 3.7, R)
+  box(1.4, 0.25, 1, 0x14b8a6, 4.6, 0.8, 3.2, R)
+  box(1.4, 0.25, 1, 0xf59e0b, 5.9, 0.8, 3.2, R)
+  for (const [px, pz] of [[-6.5, 3.5], [6.8, -4], [-7, -3.5]] as const) {
+    const pot = new THREE.Mesh(cylGeo(0.35, 0.28, 0.6, 10), mat(0xc0392b)); pot.position.set(px, 0.5, pz); R.add(pot)
+    const bush = new THREE.Mesh(icoGeo(0.8), mat(0x27ae60)); bush.position.set(px, 1.2, pz); bush.castShadow = true; R.add(bush)
+  }
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.8), new THREE.MeshBasicMaterial({ color: 0xffffff }))
+  board.position.set(-4.5, 2.6, -4.82); R.add(board)
+  for (let i = 0; i < 3; i++) box(0.9, 0.2, 0.05, [0x0ea5e9, 0xf59e0b, 0x0f766e][i], -5.4 + i * 1.1, 2.9 - i * 0.4, -4.78, R).castShadow = false
+  const roomLight = new THREE.PointLight(0xffd9a0, 22, 22); roomLight.position.set(0, 4.2, 0); R.add(roomLight)
+  for (const lx of [-3, 3]) {
+    const shadeM = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.5, 10), mat(0xf59e0b)); shadeM.position.set(lx, 4.1, 0); R.add(shadeM)
+    const bulb = new THREE.Mesh(sphGeo(0.16, 8, 6), lampBulbMat); bulb.position.set(lx, 3.8, 0); R.add(bulb)
+  }
+  // People in the room — a teacher standing, students seated at the desk
+  const teacher = makePerson('#8d5524', '#1a1a1a', '#f59e0b', '#1f2937', 'short')
+  teacher.position.set(-3.2, 0, -1.2); teacher.rotation.y = 0.6; R.add(teacher)
+  const seat = (x: number, z: number, rot: number, skin: string, hair: string, shirt: string, style: HairStyle) => {
+    const p = makePerson(skin, hair, shirt, '#1f2937', style)
+    p.userData.legL.rotation.x = -1.45; p.userData.legR.rotation.x = -1.45
+    p.userData.armL.rotation.x = -0.7; p.userData.armR.rotation.x = -0.7
+    p.position.set(x, 0.42, z); p.rotation.y = rot; R.add(p)
+    box(0.9, 0.12, 0.9, 0x2c3e50, x, 0.36, z + 0.45, R)
+    return p
+  }
+  seat(-1.2, -1.4, Math.PI, '#c68642', '#1a1a1a', '#0f766e', 'dreads')
+  seat(1.4, -1.4, Math.PI, '#5c3a21', '#1a1a1a', '#e74c3c', 'bun')
+  seat(5.5, 0.6, Math.PI, '#e8b88a', '#6b4226', '#2980b9', 'afro')
+}
+let interiorView = false
+function enterAcademyInterior() {
+  interiorView = true
+  interiorGroup.visible = true
+  player.visible = false
+  for (const n of neighbours) n.group.visible = false
+  $('panel').classList.add('hidden')
+  let b = document.getElementById('interior-exit')
+  if (!b) {
+    b = document.createElement('button'); b.id = 'interior-exit'; b.className = 'btn'; b.textContent = '← Back to the street'
+    b.style.cssText = 'position:fixed;top:70px;left:50%;transform:translateX(-50%);z-index:30'
+    b.onclick = exitAcademyInterior; document.body.appendChild(b)
+  }
+  b.classList.remove('hidden')
+  toast('🎓 You are inside the Skill Academy studio — look around, then head back to the street.')
+}
+function exitAcademyInterior() {
+  interiorView = false
+  interiorGroup.visible = false
+  player.visible = true
+  for (const n of neighbours) n.group.visible = true
+  document.getElementById('interior-exit')?.classList.add('hidden')
+  openTab('academy')
+}
 
 // ============================== MOVEMENT & LOOP ==============================
 const keys = new Set<string>()
@@ -330,6 +785,7 @@ if ('ontouchstart' in window) joyEl.classList.remove('hidden')
 
 let nearPOI: POI | null = null
 let moving = false
+let lastPosSave = 0
 function collide(x: number, z: number): { x: number; z: number } {
   x = Math.max(-72, Math.min(72, x)); z = Math.max(-48, Math.min(48, z))
   for (const c of colliders) {
@@ -345,8 +801,14 @@ const clock = new THREE.Clock()
 let walkPhase = 0
 function animate() {
   requestAnimationFrame(animate)
-  const dt = Math.min(clock.getDelta(), 0.1)
+  const dt = Math.min(clock.getDelta(), 0.25)
   const t = clock.elapsedTime
+  if (interiorView) {
+    camera.position.set(4.5, 3.1, -113.2); camera.lookAt(-1, 1.0, -122.5)
+    renderer.render(scene, camera)
+    return
+  }
+  for (const cl of clouds) { cl.position.x += dt * 0.7; if (cl.position.x > 95) cl.position.x = -95 }
   // movement
   let mx = 0, mz = 0
   if (keys.has('w') || keys.has('arrowup')) mz -= 1
@@ -367,9 +829,11 @@ function animate() {
     player.userData.legL.rotation.x = s; player.userData.legR.rotation.x = -s
     player.userData.armL.rotation.x = -s; player.userData.armR.rotation.x = s
     S.pos = { x: player.position.x, z: player.position.z }
+    if (t - lastPosSave > 1) { save(); lastPosSave = t }
   } else {
     player.userData.legL.rotation.x *= 0.8; player.userData.legR.rotation.x *= 0.8
     player.userData.armL.rotation.x *= 0.8; player.userData.armR.rotation.x *= 0.8
+    player.userData.torso.scale.y = 1 + Math.sin(t * 2) * 0.015
   }
   // neighbours wander (simulated)
   for (const n of neighbours) {
@@ -385,6 +849,7 @@ function animate() {
     n.group.rotation.y = Math.atan2(dx, dz)
     const s = Math.sin(t * 6 + n.x) * 0.3
     n.group.userData.legL.rotation.x = s; n.group.userData.legR.rotation.x = -s
+    n.group.userData.torso.scale.y = 1 + Math.sin(t * 2 + n.x) * 0.015
   }
   // rain fall
   if (rain.visible) {
@@ -396,20 +861,23 @@ function animate() {
   for (const b of beacons.values()) { const s = 1 + Math.sin(t * 3) * 0.08; b.scale.set(s, s, 1) }
   for (const b of taskBeacons) b.rotation.y += dt
   // day/night refresh each minute of play
-  const h = lagosHour()
+  const h = debugHour ?? lagosHour()
   if (h !== sceneHour) { sceneHour = h; applyTimeOfDay(); updateHUD() }
   // camera follow
-  camera.position.set(player.position.x, 17, player.position.z + 15)
-  camera.lookAt(player.position.x, 1, player.position.z - 2)
-  // proximity
+  camera.position.set(player.position.x, 12, player.position.z + 17)
+  camera.lookAt(player.position.x, 1.5, player.position.z - 5)
+  updateProximity()
+  renderer.render(scene, camera)
+}
+function updateProximity() {
   let best: POI | null = null, bd = 1e9
   for (const p of POIS) {
     const d = Math.hypot(player.position.x - p.x, player.position.z - (p.z + (p.id === 'park' || p.id === 'bus' ? 0 : 8)))
     if (d < 7 && d < bd) { bd = d; best = p }
   }
   if (best !== nearPOI) { nearPOI = best; renderActionBar() }
-  renderer.render(scene, camera)
 }
+setInterval(updateProximity, 400)
 function renderActionBar() {
   const bar = $('action-bar')
   if (!nearPOI) { bar.classList.add('hidden'); return }
@@ -941,6 +1409,9 @@ function openAcademy() {
     <h3>🎨 Design — hands-on courses</h3><div id="design-lessons"></div>
     <p style="font-size:12px;color:#64748b">Honest boundary: hand-tool trades (plumbing, welding, carpentry, electrical) are theory-only here and never certified — they need real supervised practice.</p>`
   $('ac-studio')!.onclick = openStudio
+  const viewBtn = el(`<button class="btn ghost" id="ac-view3d" style="margin-top:8px">👀 View the Academy studio in 3D</button>`)
+  $('ac-studio')!.parentElement!.appendChild(viewBtn)
+  viewBtn.onclick = enterAcademyInterior
   const cl = $('code-lessons')!
   for (const l of CODING) {
     const done = S.lessonsDone.includes(l.id)
@@ -971,7 +1442,7 @@ function rebuildPlayer() {
   const old = player
   const np = makePerson(S.skin, S.hair, S.shirt)
   np.position.copy(old.position)
-  const tag = nameSprite(S.name || 'You'); tag.position.y = 2.5; np.add(tag)
+  const tag = nameSprite(S.name || 'You'); tag.position.y = 2.35; np.add(tag)
   scene.remove(old)
   player = np
   scene.add(player)
@@ -992,7 +1463,12 @@ function showCreate() {
     openTab('life')
   }
 }
+(window as any).__echoDebug = { setHour: (h: number) => { debugHour = h; sceneHour = h; applyTimeOfDay(); updateHUD() }, setRain: (b: boolean) => { W.rain = b; applyWeatherToScene(); updateHUD() } }
 function init() {
+  const needsEl = $('needs')
+  const needsTitle = needsEl.querySelector('.needs-title') as HTMLElement
+  if (needsTitle) { needsTitle.style.cursor = 'pointer'; needsTitle.title = 'Tap to show / hide your life'; needsTitle.onclick = () => needsEl.classList.toggle('collapsed') }
+  if (innerWidth <= 640) needsEl.classList.add('collapsed')
   fetchWeather()
   updateHUD()
   animate()
