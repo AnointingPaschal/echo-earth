@@ -1,6 +1,6 @@
 {
   "name": "echo-earth",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Echo Earth — a persistent virtual Earth where real people live their lives in 3D (Phase 0 prototype)",
