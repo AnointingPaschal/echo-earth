@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Echo Earth — Live Your Life in 3D</title>
+<meta name="description" content="Echo Earth: a persistent virtual Earth. Real weather, real time, real lives in 3D. Prototype district: Lekki, Lagos." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>" />
+</head>
+<body>
+<div id="scene"></div>
+
+<!-- Top HUD -->
+<header id="hud">
+  <div class="hud-left">
+    <div class="logo">🌍 ECHO EARTH</div>
+    <div class="hud-sub" id="hud-city">Lekki District · Lagos, Nigeria — Prototype City</div>
+  </div>
+  <div class="hud-mid">
+    <span class="chip" id="chip-time">--:--</span>
+    <span class="chip" id="chip-weather">⛅ Loading live weather…</span>
+    <span class="chip coins" id="chip-coins">🪙 0 Echo Coins</span>
+  </div>
+  <div class="hud-right"><button class="btn small" id="btn-about">About this build</button></div>
+</header>
+
+<!-- Needs -->
+<aside id="needs">
+  <div class="needs-title">YOUR LIFE <span id="needs-day">Day 1</span></div>
+  <div id="needs-bars"></div>
+  <div class="needs-note" id="needs-note"></div>
+</aside>
+
+<!-- Context action -->
+<div id="action-bar" class="hidden">
+  <div id="action-title">Near somewhere</div>
+  <div id="action-buttons"></div>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="hidden"></div>
+
+<!-- Bottom nav -->
+<nav id="bottomnav">
+  <button data-tab="life" class="active">🏠 Life</button>
+  <button data-tab="jobs">💼 Jobs</button>
+  <button data-tab="map">🗺️ Map</button>
+  <button data-tab="academy">🎓 Academy</button>
+  <button data-tab="me">👤 Me</button>
+</nav>
+
+<!-- Touch joystick -->
+<div id="joystick" class="hidden"><div id="stick"></div></div>
+<div id="keys-hint">WASD / Arrows to walk · E to interact · drag to look around</div>
+
+<!-- Main panel (tab content) -->
+<section id="panel" class="hidden"><div id="panel-head"><span id="panel-title"></span><button id="panel-close">✕</button></div><div id="panel-body"></div></section>
+
+<!-- Modal (jobs / tasks) -->
+<div id="modal" class="hidden"><div id="modal-card"><div id="modal-head"><span id="modal-title"></span><button id="modal-close">✕</button></div><div id="modal-body"></div></div></div>
+
+<!-- Avatar creation -->
+<div id="create" class="hidden">
+  <div class="create-card">
+    <h1>🌍 Welcome to Echo Earth</h1>
+    <p class="create-sub">You do not visit Echo Earth. You <b>live</b> in it. Create the person who will live here — in <b>Lekki District, Lagos</b>, our prototype city. Real Lagos weather and real Lagos time drive this world.</p>
+    <label>Your name <input id="cr-name" maxlength="16" placeholder="e.g. Adaeze" /></label>
+    <label>Skin tone <span class="swatches" id="cr-skin"></span></label>
+    <label>Hair colour <span class="swatches" id="cr-hair"></span></label>
+    <label>Shirt colour <span class="swatches" id="cr-shirt"></span></label>
+    <label>Starter job
+      <select id="cr-job">
+        <option>Café Worker</option><option>Market Trader</option><option>Delivery Rider</option>
+        <option>Shop Assistant</option><option>Cleaner</option><option>Clinic Assistant</option>
+      </select>
+    </label>
+    <p class="create-note">🎁 Starter grant: <b>500 Echo Coins</b> · 7 days free in a starter room · Echo Coins have <b>no real-money value and cannot be cashed out</b>.</p>
+    <button id="cr-start" class="btn big">Start my life in Echo Earth →</button>
+    <p class="create-fine">18+ · Simulated neighbours in this prototype — real multiplayer arrives in Phase 1. Weather is live from Open-Meteo.</p>
+  </div>
+</div>
+
+<!-- Sleep / fade overlay -->
+<div id="fade" class="hidden"><div id="fade-text">😴 Sleeping…</div></div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
