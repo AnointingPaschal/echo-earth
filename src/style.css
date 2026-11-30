@@ -27,7 +27,7 @@ button{font-family:inherit;cursor:pointer}
 #action-bar{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:rgba(255,255,255,.96);border-radius:14px;padding:10px 14px;z-index:16;box-shadow:0 8px 30px rgba(0,0,0,.3);text-align:center;max-width:92vw}
 #action-title{font-weight:800;margin-bottom:8px}
 #action-buttons{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-#toast{position:fixed;left:50%;top:110px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;z-index:40;font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center}
+#toast{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;z-index:40;font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center}
 #bottomnav{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:4px;background:rgba(4,20,32,.92);padding:6px;border-radius:16px;z-index:20}
 #bottomnav button{background:transparent;color:#cbd5e1;border:0;padding:9px 13px;border-radius:11px;font-size:14px;font-weight:700}
 #bottomnav button.active{background:#0f766e;color:#fff}
@@ -84,9 +84,20 @@ button{font-family:inherit;cursor:pointer}
 canvas#minimap{width:100%;border-radius:12px;background:#dbeafe}
 .kbd{background:#e2e8f0;border-radius:5px;padding:1px 6px;font-size:12px}
 @media (max-width:640px){
-  #needs{width:168px;top:104px}
+  #hud{padding:6px 8px}
+  .logo{font-size:15px}
+  .chip{font-size:11px;padding:5px 7px}
+  #btn-about{display:none}
+  #needs{width:178px;top:118px}
+  #panel{top:118px}
+  #toast{bottom:200px}
   .hud-sub{display:none}
   #keys-hint{display:none}
   #joystick{display:block}
   #panel{top:104px}
 }
+
+#needs .needs-title{cursor:pointer}
+#needs.collapsed .need,#needs.collapsed .needs-note{display:none}
+#needs.collapsed .needs-title::after{content:' ▾'}
+#needs .needs-title::after{content:' ▴'}
